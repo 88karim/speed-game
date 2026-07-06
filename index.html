@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AI AR World Cup Football Popper - ป.2 (4 Balls Quad-Challenge)</title>
+    <!-- ฟอนต์สไตล์สปอร์ตบวกการ์ตูนน่ารัก -->
+    <link href="https://fonts.googleapis.com/css2?family=Mali:wght=600;700&family=Fredoka:wght=600;700&display=swap" rel="stylesheet">
+    
+    <!-- สมองกล AI ของ Google MediaPipe Hands -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        body {
+            margin: 0; padding: 0; overflow: hidden;
+            font-family: 'Mali', 'Fredoka', cursive;
+            background: #000; color: #fff;
+            touch-action: none; user-select: none; -webkit-user-select: none;
+        }
+        #game-container {
+            position: relative; width: 100vw; height: 100vh; overflow: hidden;
+        }
+        #webcam { position: absolute; width: 1px; height: 1px; opacity: 0; }
+        #game-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2; display: block; }
+
+        /* แผงโจทย์คำถามฟุตบอลโลก */
+        #question-panel {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            background: linear-gradient(135deg, #fff 0%, #f1f2f6 100%); color: #333;
+            padding: 12px 35px; border-radius: 25px; border: 4px solid #1e90ff;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.4); z-index: 5;
+            text-align: center; pointer-events: none; min-width: 300px;
+        }
+        #question-title { font-size: 1.1rem; color: #7f8c8d; margin: 0; font-weight: bold; text-transform: uppercase; }
+        #question-hint { font-size: 2.4rem; color: #2980b9; margin: 5px 0 0 0; font-weight: bold; }
+
+        /* หน้าจอเมนูหลัก */
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            background: linear-gradient(135deg, rgba(30, 144, 255, 0.96) 0%, rgba(46, 204, 113, 0.96) 100%);
+            z-index: 10; padding: 20px; text-align: center;
+        }
+        h1 { font-size: 2.6rem; color: #fff; text-shadow: 3px 3px 0px #1e3799, 5px 5px 15px rgba(0,0,0,0.3); margin: 0 0 10px 0; }
+        .subtitle { font-size: 1.2rem; color: #f1c40f; margin-bottom: 25px; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.5); }
+
+        .pixar-card {
+            background: rgba(255, 255, 255, 0.95); color: #333;
+            padding: 15px 25px; border-radius: 25px; border: 4px solid #fff;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.2); max-width: 520px; width: 95%; margin-bottom: 15px;
+        }
+        .pixar-card h2 { font-size: 1.3rem; color: #1e90ff; margin: 0 0 5px 0; }
+        
+        .btn {
+            padding: 15px 50px; font-size: 1.8rem; font-family: 'Mali', cursive; font-weight: bold;
+            color: white; background: linear-gradient(to bottom, #bdc3c7, #95a5a6);
+            border: none; border-radius: 50px; cursor: pointer; box-shadow: 0 6px 0 #7f8c8d;
+            transition: all 0.2s;
+        }
+
+        /* HUD ประดับ */
+        #hud {
+            position: absolute; bottom: 20px; left: 20px; right: 20px;
+            display: flex; justify-content: space-between; z-index: 5; pointer-events: none;
+        }
+        .hud-box {
+            background: rgba(255, 255, 255, 0.92); color: #333;
+            padding: 8px 25px; border-radius: 20px; font-size: 1.3rem; font-weight: bold;
+            border: 3px solid #1e90ff; box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+        }
+        #ai-status {
+            position: absolute; bottom: 85px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.85); color: #fff; padding: 8px 25px;
+            border-radius: 20px; font-size: 0.95rem; z-index: 6; border: 2px solid #2ecc71; font-weight: bold;
+        }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <video id="webcam" autoplay playsinline muted></video>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- แผงคำถามบอลโลก -->
+    <div id="question-panel" class="hidden">
+        <div id="question-title">🏆 WORLD CUP CHALLENGE • จิ้มลูกบอลคำว่า:</div>
+        <div id="question-hint">วิ่ง (run)</div>
+    </div>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+        <div class="hud-box" style="border-color: #f1c40f;">⚽ SCORE: <span id="score-display" style="color: #ff9f43;">0</span></div>
+        <div class="hud-box" style="border-color: #e74c3c;">⏱️ TIME: <span id="time-display" style="color: #e74c3c;">60</span> วิ</div>
+    </div>
+
+    <div id="ai-status">⚽ กำลังเตรียมสนามฟุตบอลโลกและระบบ AI นิ้วชี้... 🧠</div>
+
+    <!-- เมนูแรกเริ่ม -->
+    <div id="start-screen" class="overlay">
+        <h1>🏆 AI AR WORLD CUP ACTION VERBS ⚽</h1>
+        <div class="subtitle" style="color: #ffff00;">⚡ QUAD-CHALLENGE EDITION - ลูกบอลพุ่งมาพร้อมกัน 4 ลูกท้าทายสายตา! ⚡</div>
+        
+        <div class="pixar-card">
+            <h2>👨‍🏫 สื่อการเรียนรู้สร้างสรรค์โดย</h2>
+            <h3 style="font-size: 1.5rem; color: #27ae60; font-weight: bold; margin: 4px 0;">นายอับดุลการิม นิแวร์</h3>
+            <h4 style="margin: 0; color:#555;">ครูชำนาญการพิเศษ โรงเรียนบ้านสะหริ่ง</h4>
+        </div>
+
+        <div class="pixar-card" style="font-size: 1.05rem; text-align: left; line-height: 1.5; border-color: #ff9f43;">
+            <b style="color: #ff9f43; font-size: 1.15rem; display:block; text-align:center; margin-bottom:5px;">⚽ กติกากลุ่มคำศัพท์ 4 ลูกพร้อมกัน:</b>
+            • บอลจะวิ่งพุ่งออกมา**พร้อมกันทีเดียว 4 ลูก** โดยมีคำศัพท์ที่ถูกต้องซ่อนอยู่เพียงลูกเดียวทุกลูกสีเหมือนกันหมด!<br>
+            • ชูนิ้วชี้ ☝️ แล้วกวาดสายตาอ่านคำศัพท์ รีบเล็งจิ้มลูกบอลคำตอบที่ถูกให้ทันก่อนมันจะลอยหนีหายไป<br>
+            • หากจิ้มผิด หรือปล่อยให้ลูกบอลเฉลยหลุดจอไป ระบบจะรีเซ็ตส่งมาใหม่ 4 ลูกทันทีครับ
+        </div>
+
+        <button class="btn" id="start-btn" disabled>กำลังจัดตำแหน่งลูกฟุตบอลทีมเหย้า-เยือน...</button>
+    </div>
+
+    <!-- หน้าสรุปคะแนน -->
+    <div id="end-screen" class="overlay hidden">
+        <h1>🎉 ฉลองแชมป์ฟุตบอลโลกยอดนักอ่าน! 🎉</h1>
+        <div class="subtitle">โรงเรียนบ้านสะหริ่ง • สื่อการสอนโดย ครูอับดุลการิม นิแวร์</div>
+        
+        <div class="pixar-card">
+            <h2 style="font-size: 1.5rem; color: #333;">ถ้วยรางวัลคะแนนรวม</h2>
+            <h2 style="font-size: 4rem; color: #2ecc71; margin: 10px 0; font-weight: bold;"><span id="final-score">0</span> คะแนน</h2>
+            <div id="medal-display" style="font-size: 4.5rem; margin: 5px 0;">🏆</div>
+            <h2 id="rank-display" style="font-size: 1.3rem; color: #1e90ff;">ระดับ: ยอดเยี่ยม</h2>
+        </div>
+        
+        <button class="btn" id="restart-btn" style="background: linear-gradient(to bottom, #2ecc71, #27ae60); box-shadow: 0 6px 0 #1e8449;">แข่งขันใหม่อีกรอบ 🔄</button>
+    </div>
+</div>
+
+<script>
+    const video = document.getElementById('webcam');
+    const canvas = document.getElementById('game-canvas');
+    const ctx = canvas.getContext('2d');
+    
+    let gameState = 'START';
+    let score = 0;
+    let timeLeft = 60;
+    let timerInterval = null;
+    let audioCtx = null;
+
+    let cw = window.innerWidth; let ch = window.innerHeight;
+    let balls = []; let particles = []; let flashTimer = 0;
+
+    let pointerX = -100; let pointerY = -100;
+    let isHandVisible = false;
+
+    // คำศัพท์ภาษาอังกฤษเรื่อง Action Verbs
+    const actionVocab = [
+        { th: "วิ่ง", en: "run" },
+        { th: "กระโดด", en: "jump" },
+        { th: "ว่ายน้ำ", en: "swim" },
+        { th: "กิน", en: "eat" },
+        { th: "อ่าน", en: "read" },
+        { th: "เขียน", en: "write" },
+        { th: "วาดรูป", en: "draw" },
+        { th: "ทำอาหาร", en: "cook" },
+        { th: "เต้นรำ", en: "dance" },
+        { th: "ร้องเพลง", en: "sing" }
+    ];
+
+    let currentQuestion = null;
+
+    function resizeCanvas() {
+        cw = window.innerWidth; ch = window.innerHeight;
+        canvas.width = cw; canvas.height = ch;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function initAudio() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function playSound(type) {
+        try {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            if (type === 'pop') {
+                osc.type = 'sine'; osc.frequency.setValueAtTime(550, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1300, audioCtx.currentTime + 0.08);
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.08);
+            } else if (type === 'wrong') {
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(180, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+            }
+        } catch(e){}
+    }
+
+    function speakWord(text) {
+        try {
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'en-US'; utterance.rate = 1.0;
+            window.speechSynthesis.speak(utterance);
+        } catch(e){}
+    }
+
+    // 🔥 ระบบจัดเซ็ตปล่อยบอลพร้อมกัน 4 ลูก
+    function nextQuestion() {
+        balls = []; // ล้างลูกบอลเก่าออกให้หมดก่อน
+        currentQuestion = actionVocab[Math.floor(Math.random() * actionVocab.length)];
+        document.getElementById('question-hint').innerText = `${currentQuestion.th}`;
+        
+        // 1. สร้างลูกบอลคำตอบที่ถูกต้อง (1 ลูก)
+        spawnBallGrouped(currentQuestion.en, true, 0);
+
+        // 2. สุ่มหาคำศัพท์หลอกที่ไม่ซ้ำกับข้อหลัก (3 ลูก)
+        let wrongWords = actionVocab.filter(v => v.en !== currentQuestion.en);
+        // สับเปลี่ยนตำแหน่งคำศัพท์หลอก
+        wrongWords.sort(() => Math.random() - 0.5);
+
+        for (let i = 0; i < 3; i++) {
+            spawnBallGrouped(wrongWords[i].en, false, i + 1);
+        }
+
+        setTimeout(() => speakWord(currentQuestion.en), 150);
+    }
+
+    // --- เชื่อมต่อกล้องกับสมองกล AI MediaPipe ---
+    const hands = new Hands({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+    hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+    hands.onResults((results) => {
+        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+            isHandVisible = true;
+            const indexTip = results.multiHandLandmarks[0][8];
+            pointerX = (1 - indexTip.x) * cw; 
+            pointerY = indexTip.y * ch;
+        } else { isHandVisible = false; }
+    });
+
+    const camera = new Camera(video, {
+        onFrame: async () => {
+            if (gameState === 'PLAYING') await hands.send({ image: video });
+            drawGameFrame();
+        },
+        facingMode: 'user', width: 1280, height: 720
+    });
+
+    hands.initialize().then(() => {
+        const startBtn = document.getElementById('start-btn');
+        startBtn.innerText = "ลงสนามสปีดลีค 4 ลูก! ⚽⚡";
+        startBtn.style.background = "linear-gradient(to bottom, #ff9f43, #ee5253)";
+        startBtn.style.boxShadow = "0 6px 0 #10ac84";
+        startBtn.removeAttribute('disabled');
+        document.getElementById('ai-status').classList.add('hidden');
+    });
+
+    // ฟังก์ชันสร้างลูกบอลแบบกำหนดลำดับลำเลียงเข้าฉาก
+    function spawnBallGrouped(text, isCorrect, index) {
+        // ให้ลูกบอลสลับฝั่งเกิดซ้ายขวาตามเลข Index ไม่ให้เกิดกระจุกตัวที่เดียว
+        let fromLeft = index % 2 === 0;
+        let size = Math.min(cw, ch) * 0.14;
+        if (size < 95) size = 95;
+
+        let speedMultiplier = 1 + (score * 0.005); 
+        let baseSpeed = (3.8 + Math.random() * 3.2) * speedMultiplier;
+
+        // แบ่งพื้นที่ความสูง Y ออกเป็น 4 เลเยอร์ เพื่อไม่ให้ลูกบอลเกิดซ้อนทับตำแหน่งเดียวกันตอนเริ่มต้น
+        let targetY = ch * 0.20 + ((ch * 0.55) / 4) * index + (Math.random() * 20);
+
+        balls.push({
+            x: fromLeft ? -size - (index * 40) : cw + size + (index * 40), // ทยอยเลื่อมคิวปล่อยตัวเล็กน้อย
+            y: targetY,
+            size: size,
+            vx: (fromLeft ? 1 : -1) * baseSpeed,
+            vy: (Math.random() - 0.5) * 1.0,
+            word: text,
+            isCorrect: isCorrect,
+            rotation: Math.random() * Math.PI,
+            rotSpeed: (Math.random() - 0.5) * 0.07,
+            lockTimer: 0
+        });
+    }
+
+    function createExplosion(x, y, color) {
+        for (let i = 0; i < 22; i++) {
+            particles.push({
+                x: x, y: y, vx: (Math.random() - 0.5) * 16, vy: (Math.random() - 0.5) * 16,
+                r: 3 + Math.random() * 7, color: color, alpha: 1, decay: 0.03
+            });
+        }
+    }
+
+    function drawGameFrame() {
+        if (gameState !== 'PLAYING') return;
+
+        // วาดภาพวิดีโอเด็กเล่นแบบ Mirror Mode
+        ctx.save();
+        ctx.translate(cw, 0); ctx.scale(-1, 1);
+        ctx.drawImage(video, 0, 0, cw, ch);
+        ctx.restore();
+
+        // 💡 ระบบรีเซ็ตกลุ่ม: หากลูกบอลเฉลยหลักหลุดขอบจอไปแล้ว หรือเคลียร์จนเกลี้ยงสนาม ให้ปล่อยชุดใหม่ 4 ลูกออกมาทันที
+        let hasCorrectBall = balls.some(b => b.isCorrect);
+        if (!hasCorrectBall || balls.length === 0) {
+            nextQuestion();
+            return;
+        }
+
+        for (let i = balls.length - 1; i >= 0; i--) {
+            let ball = balls[i];
+            ball.x += ball.vx; ball.y += ball.vy;
+            ball.rotation += ball.rotSpeed;
+
+            // ตรวจสอบเมื่อลูกบอลหลุดจอไปทีละลูก
+            if ((ball.vx > 0 && ball.x > cw + ball.size) || (ball.vx < 0 && ball.x < -ball.size)) {
+                balls.splice(i, 1);
+                continue;
+            }
+
+            let radius = ball.size * 0.5;
+            let dx = pointerX - ball.x; let dy = pointerY - ball.y;
+            let distance = Math.sqrt(dx*dx + dy*dy);
+
+            if (isHandVisible && distance < radius * 1.35) {
+                ball.lockTimer += 3.5; 
+                ctx.save();
+                ctx.strokeStyle = '#1e90ff'; ctx.lineWidth = 6; ctx.beginPath();
+                ctx.arc(ball.x, ball.y, radius * 1.15, 0, (Math.PI * 2) * (ball.lockTimer / 60));
+                ctx.stroke(); ctx.restore();
+
+                if (ball.lockTimer >= 60) {
+                    initAudio();
+                    if (ball.isCorrect) {
+                        score += 10;
+                        playSound('pop');
+                        createExplosion(ball.x, ball.y, '#1e90ff'); 
+                        balls = []; // เคลียร์ทั้งเซ็ต 4 ลูกทันทีเพื่อขึ้นชุดใหม่
+                        flashTimer = 2;
+                        document.getElementById('score-display').innerText = score;
+                        nextQuestion();
+                    } else {
+                        playSound('wrong');
+                        createExplosion(pointerX, pointerY, '#e74c3c');
+                        ball.lockTimer = 0; 
+                    }
+                    break;
+                }
+            } else {
+                ball.lockTimer = Math.max(0, ball.lockTimer - 4);
+            }
+
+            drawSoccerBall(ball);
+        }
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+            let p = particles[i];
+            p.x += p.vx; p.y += p.vy; p.alpha -= p.decay;
+            if (p.alpha <= 0) { particles.splice(i, 1); continue; }
+            ctx.save(); ctx.globalAlpha = p.alpha; ctx.fillStyle = p.color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        }
+
+        if (isHandVisible) {
+            ctx.save(); ctx.strokeStyle = '#e74c3c'; ctx.lineWidth = 4;
+            ctx.beginPath(); ctx.arc(pointerX, pointerY, 22, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = '#e74c3c'; ctx.beginPath(); ctx.arc(pointerX, pointerY, 6, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+        }
+
+        if (flashTimer > 0) {
+            ctx.fillStyle = `rgba(255, 255, 255, ${flashTimer * 0.25})`;
+            ctx.fillRect(0, 0, cw, ch); flashTimer--;
+        }
+    }
+
+    function drawSoccerBall(ball) {
+        ctx.save();
+        ctx.translate(ball.x, ball.y);
+        ctx.rotate(ball.rotation);
+
+        let r = ball.size * 0.42;
+
+        // 🎨 สีคลาสสิกขาวทองเหลืองหม่นเท่ากันทุกลูก 100% ไม่มีใครเด่นกว่าใคร
+        let gradient = ctx.createRadialGradient(-r*0.2, -r*0.2, 5, 0, 0, r);
+        gradient.addColorStop(0, '#ffffff');
+        gradient.addColorStop(0.85, '#e1b12c'); 
+        gradient.addColorStop(1, '#7f8c8d');
+        ctx.fillStyle = gradient;
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+        ctx.lineWidth = 4; ctx.strokeStyle = '#2f3640'; ctx.stroke();
+
+        ctx.fillStyle = '#2f3640';
+        ctx.beginPath();
+        for (let i = 0; i < 5; i++) {
+            let angle = (Math.PI * 2 / 5) * i;
+            let px = Math.cos(angle) * (r * 0.35);
+            let py = Math.sin(angle) * (r * 0.35);
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath(); ctx.fill();
+
+        ctx.lineWidth = 2.5; ctx.strokeStyle = '#2f3640';
+        for (let i = 0; i < 5; i++) {
+            let angle = (Math.PI * 2 / 5) * i;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(angle) * (r * 0.35), Math.sin(angle) * (r * 0.35));
+            ctx.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
+            ctx.stroke();
+        }
+
+        ctx.restore();
+
+        // ป้ายกรอบคำศัพท์สีเดียวกันมาตรฐานทุกลูก ป้องกันการเดาสีคำตอบ
+        ctx.save();
+        ctx.translate(ball.x, ball.y);
+        ctx.font = `bold ${ball.size * 0.24}px 'Fredoka', sans-serif`;
+        let textWidth = ctx.measureText(ball.word).width;
+        
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+        ctx.shadowColor = 'rgba(0,0,0,0.3)'; ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.roundRect(-textWidth/2 - 14, -16, textWidth + 28, ball.size * 0.32, 12);
+        ctx.fill();
+        ctx.lineWidth = 3; ctx.strokeStyle = '#7f8c8d'; ctx.stroke();
+
+        ctx.fillStyle = '#2f3640';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(ball.word, 0, 2);
+        ctx.restore();
+    }
+
+    function startTimer() {
+        clearInterval(timerInterval);
+        timerInterval = setInterval(() => {
+            timeLeft--;
+            document.getElementById('time-display').innerText = timeLeft;
+            if (timeLeft <= 0) endGame();
+        }, 1000);
+    }
+
+    function endGame() {
+        clearInterval(timerInterval);
+        gameState = 'END';
+        document.getElementById('hud').classList.add('hidden');
+        document.getElementById('question-panel').classList.add('hidden');
+        document.getElementById('end-screen').classList.remove('hidden');
+        document.getElementById('final-score').innerText = score;
+
+        let medal = '🥇'; let rank = 'เก่งสุดยอดเลยค๊าบ!';
+        if (score >= 120) { medal = '🏆⚡👑'; rank = 'แชมป์โลกความเร็วแสงไร้พ่าย แห่งบ้านสะหริ่ง! 🎉'; }
+        else if (score >= 80) { medal = '🥇🏆'; rank = 'สุดยอดกองหน้าตาไว แยกแยะคำศัพท์ 4 ลูกได้แม่นยำเด็ดขาด! ⚽⭐'; }
+        else if (score >= 40) { medal = '🥈'; rank = 'ยอดเยี่ยม ผ่านเกณฑ์ท้าทายความเร็วกลุ่มคำศัพท์ Action Verbs! 🌟'; }
+        else { medal = '🥉'; rank = 'เก่งมากครับ รอบหน้าพยายามเล็งแยกแยะกลุ่มลูกบอลให้ไวกว่าเดิมน๊า! 👍'; }
+        
+        document.getElementById('medal-display').innerText = medal;
+        document.getElementById('rank-display').innerText = `ระดับ: ${rank}`;
+    }
+
+    document.getElementById('start-btn').addEventListener('click', () => {
+        initAudio();
+        camera.start();
+        document.getElementById('start-screen').classList.add('hidden');
+        document.getElementById('hud').classList.remove('hidden');
+        document.getElementById('question-panel').classList.remove('hidden');
+        
+        gameState = 'PLAYING'; score = 0; timeLeft = 60;
+        document.getElementById('score-display').innerText = score;
+        document.getElementById('time-display').innerText = timeLeft;
+        
+        balls = []; particles = [];
+        resizeCanvas();
+        nextQuestion();
+        startTimer();
+    });
+
+    document.getElementById('restart-btn').addEventListener('click', () => {
+        document.getElementById('end-screen').classList.add('hidden');
+        document.getElementById('hud').classList.remove('hidden');
+        document.getElementById('question-panel').classList.remove('hidden');
+        
+        gameState = 'PLAYING'; score = 0; timeLeft = 60;
+        document.getElementById('score-display').innerText = score;
+        document.getElementById('time-display').innerText = timeLeft;
+        
+        balls = []; particles = [];
+        nextQuestion();
+        startTimer();
+    });
+</script>
+
+</body>
+</html>
